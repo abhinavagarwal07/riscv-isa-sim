@@ -84,6 +84,7 @@ riscv_srcs = \
 	$(riscv_gen_srcs) \
 
 riscv_test_srcs = \
+  check-endian-status.t.cc \
   check-opcode-overlap.t.cc \
 
 riscv_gen_hdrs = \
