@@ -75,7 +75,7 @@ jobs:
             git am "$p"
           done
           git log --oneline -6
-          git diff --stat HEAD~$(echo $list | wc -w) HEAD
+          git diff --stat HEAD~$(echo $list | wc -w | tr -d ' ') HEAD
 
       - name: Build and install (ci-tests/build-spike, runner default compiler)
         shell: bash
