@@ -1,0 +1,96 @@
+# Throwaway experiment: compile every installed Spike header ALONE
+# across compiler / stdlib / OS legs. Triggers only on regress/exp-hdrs-probe* branches.
+
+name: exp-hdrs-probe
+
+on:
+  push:
+    branches:
+      - 'regress/exp-hdrs-probe**'
+
+jobs:
+  probe:
+    name: ${{ matrix.leg }} ${{ matrix.variant }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [pristine]
+        leg: [L1, L2, L3, L4]
+        include:
+          - leg: L1
+            os: ubuntu-24.04
+            cxx: g++
+            flags: ''
+            desc: ubuntu-24.04 g++ (libstdc++)
+          - leg: L2
+            os: ubuntu-24.04
+            cxx: clang++
+            flags: ''
+            desc: ubuntu-24.04 clang++ (libstdc++)
+          - leg: L3
+            os: ubuntu-24.04
+            cxx: clang++
+            flags: '-stdlib=libc++'
+            desc: ubuntu-24.04 clang++ -stdlib=libc++
+          - leg: L4
+            os: macos-15
+            cxx: clang++
+            flags: ''
+            desc: macos-15 Apple clang++ (Apple libc++)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Install Dependencies (Ubuntu, as upstream CI)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo xargs apt-get install -y < .github/workflows/apt-packages.txt
+
+      - name: Install clang / libc++ (Ubuntu probe compilers)
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++'
+        run: |
+          sudo apt-get install -y clang libc++-dev libc++abi-dev
+
+      - name: Install Dependencies (macOS, as upstream CI)
+        if: runner.os == 'macOS'
+        run: xargs brew install --overwrite < .github/workflows/brew-packages.txt
+
+      - name: Apply patches (patched variant only)
+        if: matrix.variant == 'patched'
+        run: |
+          git config user.name  "probe"
+          git config user.email "probe@example.invalid"
+          ls exp/patches/
+          for p in exp/patches/0*.patch; do
+            case "$p" in *test-spike*) echo "skip $p"; continue;; esac
+            echo "git am $p"
+            git am "$p"
+          done
+          git log --oneline -10
+
+      - name: Build and install (ci-tests/build-spike, runner default compiler)
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p probe-out
+          echo "default c++: $(c++ --version | head -1)"
+          echo "default g++: $(g++ --version | head -1)"
+          time ci-tests/build-spike 2>&1 | tee probe-out/build.log
+
+      - name: Probe every installed header standalone
+        shell: bash
+        run: |
+          set -o pipefail
+          bash exp/probe.sh "${{ matrix.leg }}" "${{ matrix.variant }}" "${{ matrix.cxx }}" ${{ matrix.flags }} 2>&1 | tee probe-out/probe-stdout.log
+
+      - name: Upload raw logs and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.leg }}-${{ matrix.variant }}
+          path: probe-out/
+          if-no-files-found: warn
