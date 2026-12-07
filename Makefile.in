@@ -136,6 +136,12 @@ RANLIB        := @RANLIB@
 CLANG_TIDY    ?= clang-tidy
 TIDY_FLAGS    := -MMD -MP $(all-cxx-flags) $(sprojs_include) -I/usr/include @BOOST_CPPFLAGS@
 
+# Include order check (see ci-tests/config-h-first.awk). debug_module.cc is
+# skipped: it sees mmu_t without RISCV_ENABLE_DUAL_ENDIAN, and including
+# config.h there would make SBA accesses byte-swap for a big-endian target.
+# Do not add to this list.
+config_h_check_skip := debug_module.cc
+
 # Host simulator
 
 RUN           := @RUN@
@@ -220,6 +226,7 @@ _$(1).cc :
 $(2)_pch := $$(patsubst %.h, %.h.gch, $$($(2)_precompiled_hdrs))
 $(2)_objs := $$(patsubst %.cc, %.o, $$($(2)_srcs))
 $(2)_tidys := $$(patsubst %.cc, %.tidy, $$($(2)_srcs))
+$(2)_cfgchks := $$(patsubst %.cc, %.cfgchk, $$(filter-out $(config_h_check_skip), $$($(2)_srcs) $$($(2)_install_prog_srcs)))
 $(2)_c_objs := $$(patsubst %.c, %.o, $$($(2)_c_srcs))
 $(2)_deps := $$(patsubst %.o, %.d, $$($(2)_objs))
 $(2)_deps += $$(patsubst %.o, %.d, $$($(2)_c_objs))
@@ -230,6 +237,8 @@ $$($(2)_objs) : %.o : %.cc $$($(2)_gen_hdrs) $$($(2)_pch)
 	$(COMPILE) $(if $(HAVE_CLANG_PCH), $$(if $$($(2)_pch), -include-pch $$($(2)_pch))) $$($(2)_CFLAGS) -c $$< -o $$@ -MF $$(patsubst %.o,%.d,$$@)
 $$($(2)_tidys) : %.tidy : %.cc $$($(2)_gen_hdrs) $$($(2)_pch)
 	$(CLANG_TIDY) $$< -- $(TIDY_FLAGS)
+$$($(2)_cfgchks) : %.cfgchk : %.cc $$($(2)_gen_hdrs)
+	@$(CXX) -E -dU $(all-cxx-flags) $(sprojs_include) @BOOST_CPPFLAGS@ $$($(2)_CFLAGS) $$< > $$@.i && awk -v tu=$$< -f $(src_dir)/ci-tests/config-h-first.awk config.h $$@.i; rc=$$$$?; rm -f $$@.i; exit $$$$rc
 # C sources may live outside $(1) (found via VPATH), so search $(1) first
 $$($(2)_c_objs) : %.o : %.c $$($(2)_gen_hdrs)
 	$(COMPILE_C) -iquote $(src_dir)/$(1) $(sprojs_include) $$($(2)_CFLAGS) -c $$< -o $$@ -MF $$(patsubst %.o,%.d,$$@)
@@ -334,7 +343,7 @@ clean-$(1) :
 
 tidy-$(1) : $$($(2)_tidys)
 
-.PHONY : all-$(1) check-$(1) clean-$(1) tidy-$(1) $$($(2)_tidys)
+.PHONY : all-$(1) check-$(1) clean-$(1) tidy-$(1) $$($(2)_tidys) $$($(2)_cfgchks)
 
 # Update running variables
 
@@ -351,6 +360,7 @@ install_exes += $$($(2)_install_prog_exes)
 install_pcs  += $$(if $$($(2)_install_pcs),riscv-$(1).pc,)
 
 tidy_targets += $$($(2)_tidys)
+cfgchk_targets += $$($(2)_cfgchks)
 
 endef
 
@@ -384,6 +394,16 @@ check : $(test_outs)
 tidy : $(tidy_targets)
 
 .PHONY : tidy
+
+#-------------------------------------------------------------------------
+# Include order check
+#-------------------------------------------------------------------------
+# Fails if a header tests a config.h macro before config.h is included.
+# -dU is GCC-only, so under clang this checks nothing.
+
+check-config-h : $(if $(findstring clang,$(shell $(CXX) --version)),,$(cfgchk_targets))
+
+.PHONY : check-config-h
 
 #-------------------------------------------------------------------------
 # Installation
