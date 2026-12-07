@@ -1,0 +1,41 @@
+name: exp-config-diff
+on:
+  push:
+    branches:
+      - 'regress/exp-**'
+jobs:
+  exp:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['6e55717c027f647b3ad442d4c33a454033eca033', 'c54717c22e89de5338e2b30ec540b7035ac6c634']
+        cfg: ['default', 'dual-endian']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: src
+          submodules: recursive
+      - name: deps
+        run: |
+          sudo apt-get update
+          sudo xargs apt-get install -y < src/.github/workflows/apt-packages.txt
+      - name: build
+        run: |
+          g++ --version | head -1; nproc
+          mkdir build && cd build
+          if [ "${{ matrix.cfg }}" = dual-endian ]; then A=--enable-dual-endian; else A=; fi
+          ../src/configure --prefix=$PWD/../install $A
+          time make -j$(nproc)
+      - name: differential preprocessing
+        run: |
+          time exp/check-config-first build out 2>&1 | tee out-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.cfg }}-${{ matrix.ref }}
+          path: |
+            out
+            out-summary.txt

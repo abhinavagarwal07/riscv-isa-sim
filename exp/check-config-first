@@ -1,0 +1,29 @@
+#!/bin/bash
+# EXPERIMENT (not for merge): differential preprocessing.
+# usage: check-config-first <configured+built build dir> <outdir>
+# For each compile command make would run, preprocess the source as-is and
+# with config.h's macros pre-defined (-imacros); report any difference.
+set -u
+BUILD=$(cd "$1" && pwd); OUT=$2; mkdir -p "$OUT/diffs"; OUT=$(cd "$OUT" && pwd)
+cd "$BUILD"
+make -Bn 2>/dev/null | grep -E ' -c [^ ]+\.(cc|c) ' > "$OUT/all-compile-cmds.txt"
+echo "compile commands: $(wc -l < "$OUT/all-compile-cmds.txt")"
+transform() { sed -E 's/ -MMD -MP//; s/ -MF [^ ]+//; s/ -include-pch [^ ]+//; s/ -c ([^ ]+) / -E -P \1 /; s/ -o [^ ]+//'; }
+transform < "$OUT/all-compile-cmds.txt" > "$OUT/pp-cmds.txt"
+check_one() {
+  cmd=$1; OUT=$2
+  src=$(echo "$cmd" | sed -E 's/.* -E -P ([^ ]+).*/\1/')
+  tag=$(echo "$src" | tr '/.' '__' | sed 's/^_*//')
+  a=$(mktemp); b=$(mktemp)
+  if ! eval "$cmd" > "$a" 2>"$OUT/diffs/$tag.err1"; then echo "ERR1 $src"; return; fi
+  cmd2="${cmd/ / -imacros config.h }"
+  if ! eval "$cmd2" > "$b" 2>"$OUT/diffs/$tag.err2"; then echo "ERR2 $src"; return; fi
+  if cmp -s "$a" "$b"; then echo "SAME $src"; else echo "DIFF $src"; diff -u "$a" "$b" > "$OUT/diffs/$tag.diff"; fi
+  rm -f "$a" "$b" "$OUT/diffs/$tag.err1" "$OUT/diffs/$tag.err2"
+}
+export -f check_one
+start=$(date +%s)
+tr '\n' '\0' < "$OUT/pp-cmds.txt" | xargs -0 -P "$(nproc)" -I{} bash -c 'check_one "$1" "$2"' _ {} "$OUT" > "$OUT/results.txt"
+echo "elapsed_s: $(( $(date +%s) - start ))"
+echo "SAME: $(grep -c '^SAME' "$OUT/results.txt")  DIFF: $(grep -c '^DIFF' "$OUT/results.txt")  ERR: $(grep -c '^ERR' "$OUT/results.txt")"
+grep -v '^SAME' "$OUT/results.txt" | sort
