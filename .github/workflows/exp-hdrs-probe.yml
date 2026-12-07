@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [pristine]
+        variant: [pristine, patched, patched-fdt]
         leg: [L1, L2, L3, L4]
         include:
           - leg: L1
@@ -59,18 +59,23 @@ jobs:
         if: runner.os == 'macOS'
         run: xargs brew install --overwrite < .github/workflows/brew-packages.txt
 
-      - name: Apply patches (patched variant only)
-        if: matrix.variant == 'patched'
+      - name: Apply patches (patched variants only)
+        if: matrix.variant != 'pristine'
         run: |
           git config user.name  "probe"
           git config user.email "probe@example.invalid"
-          ls exp/patches/
-          for p in exp/patches/0*.patch; do
-            case "$p" in *test-spike*) echo "skip $p"; continue;; esac
+          # header-fix patches only; the ci-tests/test-spike patch is never applied (own probe loop is used)
+          case "${{ matrix.variant }}" in
+            patched)     list="exp/patches/0001-*.patch" ;;
+            patched-fdt) list="exp/patches/0001-*.patch exp/patches-alt-fdt/0002-*.patch" ;;
+            *) echo "unknown variant"; exit 1 ;;
+          esac
+          for p in $list; do
             echo "git am $p"
             git am "$p"
           done
-          git log --oneline -10
+          git log --oneline -6
+          git diff --stat HEAD~$(echo $list | wc -w) HEAD
 
       - name: Build and install (ci-tests/build-spike, runner default compiler)
         shell: bash

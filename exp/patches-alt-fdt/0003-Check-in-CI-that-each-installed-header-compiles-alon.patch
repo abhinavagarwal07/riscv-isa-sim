@@ -1,0 +1,32 @@
+From 72bbb3c03b1730e33cfd938aee4669ef4bc869e5 Mon Sep 17 00:00:00 2001
+From: Abhinav Agarwal <abhinavagarwal1996@gmail.com>
+Date: Mon, 7 Dec 2026 06:42:31 +0000
+Subject: [PATCH 3/3] Check in CI that each installed header compiles alone
+
+The check that all installed headers are functional compiles them in one
+translation unit, so a header can silently depend on an earlier one.
+Also compile each header on its own.
+
+Signed-off-by: Abhinav Agarwal <abhinavagarwal1996@gmail.com>
+---
+ ci-tests/test-spike | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/ci-tests/test-spike b/ci-tests/test-spike
+index 609ca744..e267f539 100755
+--- a/ci-tests/test-spike
++++ b/ci-tests/test-spike
+@@ -85,6 +85,10 @@ g++ -std=c++2a -I$INSTALL/include -L$INSTALL/lib $CI/test-dret-pelp.cc -lriscv -
+ # check that all installed headers are functional
+ g++ -std=c++2a -I$INSTALL/include -L$INSTALL/lib $CI/testlib.cc -lriscv -o /dev/null -include $BUILD/spike/install-hdrs-list.h
+ 
++# check that each installed header also compiles on its own
++xargs -I{} -P$NPROCS sh -c \
++  "echo '{}' | g++ -std=c++2a -I$INSTALL/include -fsyntax-only -x c++ - || { echo 'not self-contained: {}'; exit 1; }" < $BUILD/spike/install-hdrs-list.h
++
+ # run tests
+ timeout 10 "$INSTALL/bin/spike" --isa=rv64i_zicsr --wfi-as-nop wfi-as-nop
+ "$INSTALL/bin/spike" --isa=rv64gc --mcontrol6-napot-maskmax=64 hello 2>&1 | grep "must be in \[1, 63\]"
+-- 
+2.43.0
+

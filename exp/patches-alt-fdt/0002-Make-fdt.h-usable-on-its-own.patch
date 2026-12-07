@@ -1,0 +1,29 @@
+From 206b818d7dbc96db98a0a7ac551237b67349e3f6 Mon Sep 17 00:00:00 2001
+From: Abhinav Agarwal <abhinavagarwal1996@gmail.com>
+Date: Mon, 7 Dec 2026 06:42:25 +0000
+Subject: [PATCH 2/3] Make fdt.h usable on its own
+
+fdt.h uses fdt32_t, which is defined in libfdt_env.h, but does not
+include it.
+
+Signed-off-by: Abhinav Agarwal <abhinavagarwal1996@gmail.com>
+---
+ fdt/fdt.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/fdt/fdt.h b/fdt/fdt.h
+index f2e68807..fc8662e4 100644
+--- a/fdt/fdt.h
++++ b/fdt/fdt.h
+@@ -9,6 +9,8 @@
+ 
+ #ifndef __ASSEMBLY__
+ 
++#include "libfdt_env.h"
++
+ struct fdt_header {
+ 	fdt32_t magic;			 /* magic word FDT_MAGIC */
+ 	fdt32_t totalsize;		 /* total size of DT block */
+-- 
+2.43.0
+
