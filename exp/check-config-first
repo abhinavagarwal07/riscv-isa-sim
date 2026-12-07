@@ -1,29 +1,38 @@
 #!/bin/bash
-# EXPERIMENT (not for merge): differential preprocessing.
+# EXPERIMENT (not for merge). Two candidate checks over every compile command make would run:
+#  diff : preprocess as-is vs with config.h pre-loaded (-imacros); differ => order-dependent
+#  dU   : preprocess with -dU; `#undef M` for a macro M that config.h defines => M was tested before config.h defined it
 # usage: check-config-first <configured+built build dir> <outdir>
-# For each compile command make would run, preprocess the source as-is and
-# with config.h's macros pre-defined (-imacros); report any difference.
 set -u
-BUILD=$(cd "$1" && pwd); OUT=$2; mkdir -p "$OUT/diffs"; OUT=$(cd "$OUT" && pwd)
+BUILD=$(cd "$1" && pwd); mkdir -p "$2/diffs"; OUT=$(cd "$2" && pwd)
 cd "$BUILD"
 make -Bn 2>/dev/null | grep -E ' -c [^ ]+\.(cc|c) ' > "$OUT/all-compile-cmds.txt"
 echo "compile commands: $(wc -l < "$OUT/all-compile-cmds.txt")"
-transform() { sed -E 's/ -MMD -MP//; s/ -MF [^ ]+//; s/ -include-pch [^ ]+//; s/ -c ([^ ]+) / -E -P \1 /; s/ -o [^ ]+//'; }
-transform < "$OUT/all-compile-cmds.txt" > "$OUT/pp-cmds.txt"
+sed -E 's/ -MMD -MP//; s/ -MF [^ ]+//; s/ -include-pch [^ ]+//; s/ -c ([^ ]+) / -E -P \1 /; s/ -o [^ ]+//' \
+  < "$OUT/all-compile-cmds.txt" > "$OUT/pp-cmds.txt"
+grep -E '^#define [A-Za-z_][A-Za-z_0-9]*' config.h | awk '{print $2}' | sort -u > "$OUT/config-macros.txt"
+echo "macros defined by config.h: $(wc -l < "$OUT/config-macros.txt")"
 check_one() {
   cmd=$1; OUT=$2
   src=$(echo "$cmd" | sed -E 's/.* -E -P ([^ ]+).*/\1/')
   tag=$(echo "$src" | tr '/.' '__' | sed 's/^_*//')
   a=$(mktemp); b=$(mktemp)
-  if ! eval "$cmd" > "$a" 2>"$OUT/diffs/$tag.err1"; then echo "ERR1 $src"; return; fi
-  cmd2="${cmd/ / -imacros config.h }"
-  if ! eval "$cmd2" > "$b" 2>"$OUT/diffs/$tag.err2"; then echo "ERR2 $src"; return; fi
-  if cmp -s "$a" "$b"; then echo "SAME $src"; else echo "DIFF $src"; diff -u "$a" "$b" > "$OUT/diffs/$tag.diff"; fi
-  rm -f "$a" "$b" "$OUT/diffs/$tag.err1" "$OUT/diffs/$tag.err2"
+  eval "$cmd" > "$a" 2>/dev/null || { echo "ERR $src"; return; }
+  eval "${cmd/ / -imacros config.h }" > "$b" 2>/dev/null || { echo "ERR $src"; return; }
+  if cmp -s "$a" "$b"; then d=0; else d=1; diff -u "$a" "$b" > "$OUT/diffs/$tag.diff"; fi
+  rm -f "$a" "$b"
+  u=$(eval "${cmd/ -E -P / -E -dU }" 2>/dev/null | awk -v names="$(tr '\n' ' ' < "$OUT/config-macros.txt")" '
+      BEGIN{n=split(names,a," "); for(i=1;i<=n;i++) set[a[i]]=1; cfg="never"}
+      /^# [0-9]+ "/ {f=$3; gsub(/"/,"",f); if (f ~ /config\.h$/) cfg="included"}
+      /^#undef / && ($2 in set) {k=$2 "@" f; if(!(k in seen)){seen[k]=1; list=list (list?",":"") k}}
+      END{print (list?list:"-") " cfg=" cfg}')
+  echo "RES $src diff=$d undef=$u"
 }
 export -f check_one
 start=$(date +%s)
 tr '\n' '\0' < "$OUT/pp-cmds.txt" | xargs -0 -P "$(nproc)" -I{} bash -c 'check_one "$1" "$2"' _ {} "$OUT" > "$OUT/results.txt"
 echo "elapsed_s: $(( $(date +%s) - start ))"
-echo "SAME: $(grep -c '^SAME' "$OUT/results.txt")  DIFF: $(grep -c '^DIFF' "$OUT/results.txt")  ERR: $(grep -c '^ERR' "$OUT/results.txt")"
-grep -v '^SAME' "$OUT/results.txt" | sort
+echo "TUs: $(grep -c '^RES' "$OUT/results.txt")  ERR: $(grep -c '^ERR' "$OUT/results.txt")"
+echo "diff=1: $(grep -c ' diff=1 ' "$OUT/results.txt")   dU-flagged: $(grep '^RES' "$OUT/results.txt" | grep -vc 'undef=- ')"
+echo "=== flagged by either (generated insn files collapsed) ==="
+grep -E '^ERR| diff=1 |undef=[^-]' "$OUT/results.txt" | sort | awk '{ if ($2 ~ /^[a-z0-9_]+\.cc$/ && $2 !~ /\//) { gen++ ; if (gen<=2) print } else print } END{ if (gen>2) print "... plus " gen-2 " more generated-insn files (same pattern)" }'
