@@ -11,6 +11,9 @@ INSTALL=$HERE/install
 BUILD=$HERE/build
 RUN=$HERE/run
 
+# check that configured install directories are honored
+bash $CI/test-install-dirs
+
 # build pk
 rm -rf $BUILD/pk
 mkdir $BUILD/pk
