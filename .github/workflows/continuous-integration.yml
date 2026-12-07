@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - master
+      - 'regress/**'
   pull_request:
     branches:
       - master
