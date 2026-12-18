@@ -113,7 +113,7 @@ public:
     reg_t elts_per_reg = (VLEN >> 3) / (sizeof(T));
     vReg += n / elts_per_reg;
     n = n % elts_per_reg;
-#ifdef WORDS_BIGENDIAN
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     // "V" spec 0.7.1 requires lower indices to map to lower significant
     // bits when changing SEW, thus we need to index from the end on BE.
     n ^= elts_per_reg - 1;
@@ -144,7 +144,7 @@ public:
 
   template<typename EG> EG&
   elt_group(reg_t vReg, reg_t n, bool is_write = false) {
-#ifdef WORDS_BIGENDIAN
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     fputs("vectorUnit_t::elt_group is not compatible with WORDS_BIGENDIAN setup.\n",
             stderr);
     abort();

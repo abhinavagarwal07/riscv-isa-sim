@@ -17,6 +17,7 @@ cd $BUILD/spike
 $ROOT/configure --prefix=$INSTALL
 make -j$NPROCS
 make check
+make -j$NPROCS check-config-h
 make install install-hdrs-list.h
 
 # check that help message prints without error
