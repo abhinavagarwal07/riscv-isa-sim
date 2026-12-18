@@ -1,0 +1,36 @@
+#!/bin/bash
+# Check that `make install` honors the directories given to configure.
+#
+# Install only the headers and the pkg-config files (nothing is compiled)
+# into a non-default layout, then compile a consumer using the flags that
+# pkg-config reports.
+
+set -e
+
+ROOT=`git rev-parse --show-toplevel`
+HERE=`pwd`
+BUILD=$HERE/build/install-dirs
+PREFIX=$BUILD/install
+
+fail() {
+  echo "test-install-dirs: FAIL: $*" >&2
+  echo "test-install-dirs: files actually installed:" >&2
+  find $PREFIX \( -name '*.pc' -o -name byteorder.h \) | sort >&2
+  exit 1
+}
+
+rm -rf $BUILD
+mkdir -p $BUILD/spike
+cd $BUILD/spike
+$ROOT/configure --prefix=$PREFIX --includedir=$PREFIX/headers --libdir=$PREFIX/lib64 > /dev/null
+make install-hdrs install-config-hdrs install-pc > /dev/null
+
+export PKG_CONFIG_LIBDIR=$PREFIX/lib64/pkgconfig
+unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+pkg-config --exists riscv-fesvr riscv-riscv riscv-disasm ||
+  fail "riscv-*.pc not found in the configured libdir, $PREFIX/lib64/pkgconfig"
+INCLUDES=`pkg-config --cflags riscv-fesvr`
+echo '#include <fesvr/byteorder.h>' | g++ -std=c++2a -fsyntax-only -x c++ - $INCLUDES ||
+  fail "<fesvr/byteorder.h> not found with the flags from pkg-config: $INCLUDES"
+
+echo "test-install-dirs: OK"

@@ -55,12 +55,13 @@ endif
 # Installation directories
 
 prefix       ?= @prefix@
+exec_prefix  ?= @exec_prefix@
+libdir       ?= @libdir@
+includedir   ?= @includedir@
 
-INSTALLDIR ?= $(DESTDIR)$(prefix)
-
-install_hdrs_dir := $(INSTALLDIR)/include
-install_libs_dir := $(INSTALLDIR)/lib
-install_exes_dir := $(INSTALLDIR)/bin
+install_hdrs_dir := $(DESTDIR)$(includedir)
+install_libs_dir := $(DESTDIR)$(libdir)
+install_exes_dir := $(DESTDIR)$(prefix)/bin
 
 #-------------------------------------------------------------------------
 # List of subprojects
